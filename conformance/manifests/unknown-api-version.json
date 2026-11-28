@@ -1,0 +1,12 @@
+{
+  "description": "An apiVersion this version does not know is rejected.",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/apiVersion",
+      "value": "drim/v9"
+    }
+  ],
+  "valid": false
+}

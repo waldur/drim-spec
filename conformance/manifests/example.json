@@ -1,0 +1,6 @@
+{
+  "description": "The annotated example is a valid v1beta1 manifest.",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [],
+  "valid": true
+}

@@ -1,0 +1,12 @@
+{
+  "description": "A component's type is vm, k8s or external (\u00a76).",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/spec/components/0/type",
+      "value": "lambda"
+    }
+  ],
+  "valid": false
+}

@@ -1,0 +1,12 @@
+{
+  "description": "kind is Infosystem.",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/kind",
+      "value": "Application"
+    }
+  ],
+  "valid": false
+}

@@ -1,0 +1,120 @@
+{
+  "description": "The example manifest on the rhosp17 target: what a validator predicts for each request.",
+  "manifest": "examples/manifests/hybrid-billing-system.yaml",
+  "target": "examples/capability/rhosp17.yaml",
+  "expect": {
+    "blocking": 4,
+    "rows": [
+      {
+        "area": "schema",
+        "item": "manifest.schema.json",
+        "support": "faithful"
+      },
+      {
+        "area": "validation",
+        "item": "check census",
+        "support": "faithful"
+      },
+      {
+        "area": "disks",
+        "item": "db-primary.root guestIdentity",
+        "support": "faithful"
+      },
+      {
+        "area": "disks",
+        "item": "db-primary.data guestIdentity",
+        "support": "faithful"
+      },
+      {
+        "area": "disks",
+        "item": "db-primary device paths",
+        "support": "degraded"
+      },
+      {
+        "area": "consistency",
+        "item": "db-primary requested=quiesced",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "db-primary/backend address recovery",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "db-primary/backend guest self-view",
+        "support": "faithful"
+      },
+      {
+        "area": "guestAdaptation",
+        "item": "db-primary ssh-ca-trust",
+        "support": "unsupported"
+      },
+      {
+        "area": "landing",
+        "item": "billing-api -> tenant-cluster",
+        "support": "unsupported"
+      },
+      {
+        "area": "network",
+        "item": "security groups: portAllow",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "security groups: portDeny",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "security groups: cidrScoped",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "security groups: icmp",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "security groups: egressRules",
+        "support": "faithful"
+      },
+      {
+        "area": "orchestration",
+        "item": "gate billing-api->db-primary",
+        "support": "unsupported"
+      },
+      {
+        "area": "orchestration",
+        "item": "stub for smtp-relay (smtp)",
+        "support": "degraded"
+      },
+      {
+        "area": "transport",
+        "item": "s3",
+        "support": "degraded"
+      },
+      {
+        "area": "transport",
+        "item": "presigned URLs",
+        "support": "faithful"
+      },
+      {
+        "area": "codecs",
+        "item": "gzip",
+        "support": "faithful"
+      },
+      {
+        "area": "orchestration",
+        "item": "validation isolation: strict",
+        "support": "degraded"
+      },
+      {
+        "area": "rto",
+        "item": "560 GiB at 19.1 MB/s",
+        "support": "unsupported"
+      }
+    ]
+  }
+}

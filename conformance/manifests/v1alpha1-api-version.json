@@ -1,0 +1,12 @@
+{
+  "description": "A v1alpha1 manifest remains valid input (\u00a73.1).",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/apiVersion",
+      "value": "drim/v1alpha1"
+    }
+  ],
+  "valid": true
+}

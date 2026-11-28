@@ -1,0 +1,186 @@
+# Capability descriptor for a KubeVirt/Ceph physical lab, as a DRIM restore target.
+#
+# Every `status: verified` claim is backed by a measured run in that lab.
+# are honest guesses that nothing has exercised — the validator surfaces that distinction, because a
+# descriptor of unverified claims manufactures exactly the false confidence it exists to remove.
+#
+# NOTE this describes ONE deployment. The no-KVM VM lab would carry a different file:
+# CephFS-only storage, no live migration, no RBD. Do not treat this as "the platform supports X".
+apiVersion: drim.capability/v1
+kind: TargetDescriptor
+metadata:
+  name: kubevirt-ceph-lab
+  platform: kubevirt
+  description: >-
+    Talos + KubeVirt v1.8.4 + CDI v1.65.0 + Rook-Ceph + Cilium, Kubernetes v1.35.7,
+    with Kamaji/CAPI hosted control planes for tenant clusters.
+  evidenceBase: "measured lab runs; notes not published"
+
+landingZones:
+  vm:
+    accepts: [vm]
+    provider: kubevirt
+    reachableFrom: [dr-service]
+  tenant-cluster:
+    accepts: [k8s]
+    provider: kubernetes
+    # DELIBERATELY does not list `vm`. A tenant cluster's pods have no path to a VM on the
+    # management cluster's pod network, which is what makes a cross-zone startupGate unverifiable.
+    reachableFrom: [dr-service]
+
+capabilities:
+  transport:
+    http:         { support: faithful, status: verified, evidence: "§10.2" }
+    s3:           { support: faithful, status: verified, evidence: "§10.3 hybrid package over Garage S3" }
+    presignedUrl: { support: faithful, status: verified, evidence: "§10.3; sigv4 covers Host, sign for the importer's endpoint" }
+    registry:     { support: faithful, status: declared, note: "CDI supports it; not exercised here." }
+
+  codecs:
+    gzip: { support: faithful, status: verified, evidence: "§10.6" }
+    zstd:
+      support: degraded
+      status: verified
+      note: >-
+        CDI implements zstd but does not document it, and imports of identical bytes failed
+        non-deterministically with three different errors while gzip of the same bytes worked 6/6.
+        Not root-caused. Do not select zstd for this target.
+      evidence: "§10.4; lab-note #52"
+
+  disks:
+    dataDiskImport:   { support: faithful, status: verified, evidence: "§10.5 multi-disk OpenStack->KubeVirt" }
+    devicePathStable:
+      support: dropped
+      status: verified
+      note: >-
+        Device paths and order are NOT preserved. Measured: disks captured as vdb/vdc arrived as
+        vdc/vdd because the target attaches its own cloud-init disk first. A /dev/vdb1 fstab entry
+        silently stopped mounting; UUID= entries were fine.
+      evidence: "§10.5"
+    guestIdentity:
+      support: faithful
+      status: verified
+      values: [serial]
+      note: "dataDisks[].name becomes the virtio serial -> /dev/disk/by-id/virtio-<name>. uuid and label are properties of the filesystem and survive on their own."
+      evidence: "§10.5"
+
+  storage:
+    storageClassRemap: { support: faithful, status: verified, evidence: "§10.7 k8s restore across two tenant clusters" }
+    classes:           { support: faithful, status: verified, values: [ceph-block, ceph-filesystem, local-path] }
+    blockMode:         { support: faithful, status: verified, note: "Real KVM here; rbd works. The no-KVM lab is CephFS-only." }
+
+  kubernetes:
+    version:                { support: faithful, status: verified, values: ["1.35.7"] }
+    namespaceScopedRestore: { support: faithful, status: verified, evidence: "§10.7" }
+    namespaceRemap:         { support: faithful, status: verified, note: "Requires stripping metadata.namespace — see §6.3 baseline." }
+    clusterScopedRestore:
+      support: degraded
+      status: declared
+      note: >-
+        Nothing blocks it, but it was never exercised, and cluster-scoped restore is MERGE semantics
+        against a live cluster rather than create. An operator-backed app without its CRDs never
+        reconciles and reports no error.
+
+  network:
+    addressRecovery:
+      support: faithful
+      status: verified
+      values: [service-vip]
+      note: "A CiliumLoadBalancerIPPool carrying the original CIDR plus lbipam.cilium.io/ips granted the exact source address."
+      evidence: "§10.8"
+    selfAddress:
+      support: dropped
+      status: verified
+      note: >-
+        The Service holds the recovered IP; the endpoint is a pod IP and the guest still sees
+        10.0.2.2. In-guest static config, certs with IP SANs, and PEER firewall rules keyed on this
+        machine's source address all break.
+      evidence: "§10.8"
+    securityGroups:
+      portAllow: { support: faithful, status: verified, evidence: "§10.8 tcp/22 and tcp/80" }
+      portDeny:
+        support: degraded
+        status: declared
+        note: >-
+          Intended to be faithful. The run that would have shown it was inconclusive: the in-guest
+          listeners never started, so a closed port could not be told from a denied one. Isolation
+          enforcement IS verified separately (see network.isolation).
+        evidence: "§10.8 correction; lab-note #61"
+      cidrScoped:
+        support: degraded
+        status: declared
+        note: >-
+          A literal source CIDR restores syntactically but addresses a range no workload lives in on
+          this target, so the rule can never match anyone. Reference peer groups, not literal CIDRs.
+        evidence: "§10.8"
+      icmp:
+        support: dropped
+        status: verified
+        note: "A Service VIP forwards only the ports enumerated on it. There is no port to enumerate for ICMP."
+        evidence: "§10.8"
+      egressRules:
+        support: dropped
+        status: verified
+        note: "Never captured at all. An infosystem whose security depended on egress restriction is restored without it."
+        evidence: "§10.8"
+    isolation:
+      support: faithful
+      status: verified
+      note: "CiliumNetworkPolicy, endpointSelector {} + own-namespace egress + UDP/53 to kube-dns. A/B: blocked with the policy, reachable without."
+      evidence: "§10.9 scenario 5; lab-note #62"
+
+  orchestration:
+    dagOrdering:         { support: faithful, status: verified, evidence: "§10.9 scenario 1" }
+    cycleDetection:      { support: faithful, status: verified, evidence: "§10.9 scenario 2" }
+    startupGateIntraZone: { support: faithful, status: verified, evidence: "§10.9 scenarios 3-4" }
+    startupGateCrossZone:
+      support: dropped
+      status: verified
+      note: >-
+        No network path exists between the vm and tenant-cluster landing zones, so a tcp gate across
+        them cannot be executed by either side. Declare `check: none` with a delay instead.
+      evidence: "§10.9; landingZones[].reachableFrom"
+    stubProtocols:
+      support: degraded
+      status: verified
+      values: [tcp]
+      note: >-
+        A stub is one pod plus one Service. It satisfies a level-2 `tcp` check trivially, and does
+        NOT satisfy an external's declared protocol contract. An http/script check against a stub
+        must be reported skipped, not passed.
+      evidence: "§10.9"
+    finallyCleanup:      { support: faithful, status: verified, evidence: "§10.9; cleanup ran on every failure path" }
+
+  consistency:
+    vm-poweroff:           { support: faithful, status: declared }
+    independent-snapshots: { support: faithful, status: verified, note: "Order-dependent, so NOT a quiesced guarantee.", evidence: "§10.5" }
+    fs-freeze:
+      support: unsupported
+      status: declared
+      note: >-
+        Requires a guest agent in the source guest. This target does not perform capture-side
+        quiescing; a `requested: quiesced` that relies on it must be satisfied at the source.
+    group-snapshot:
+      support: unsupported
+      status: verified
+      note: >-
+        Not available here, and on the RHOSP source it is not atomic anyway: a Cinder consistent
+        group snapshot issued two ordinary per-volume RBD snapshots 1 s apart and `rbd group list`
+        was empty.
+      evidence: "§10.5; lab-note #57"
+
+  guestAdaptation:
+    ssh-ca-trust:      { support: faithful, status: verified, note: "libguestfs retrust Job; needs fsGroup 107 and LIBGUESTFS_PATH.", evidence: "§10.2; lab-notes #46-#47" }
+    reset-instance-id: { support: faithful, status: verified, note: "restore.retrust.resetCloudInit" }
+    agent-enrolment:   { support: unsupported, status: declared }
+
+throughput:
+  # Used for the RTO arithmetic. Rates are over the bytes actually moved.
+  transferMBps:
+    value: 59
+    status: verified
+    evidence: "§10.5/§10.6, 57-61 MB/s observed over ssh between the OpenStack and KubeVirt labs"
+  importMBps:
+    value: 59
+    status: declared
+    note: "Assumed equal to transfer; CDI import was never isolated from the transfer it is streaming."
+  fixedOverheadSeconds: 120

@@ -1,0 +1,11 @@
+{
+  "description": "spec.launchModes is required (\u00a75).",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "remove",
+      "path": "/spec/launchModes"
+    }
+  ],
+  "valid": false
+}

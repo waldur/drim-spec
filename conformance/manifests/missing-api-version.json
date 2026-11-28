@@ -1,0 +1,11 @@
+{
+  "description": "apiVersion is mandatory (\u00a73.1).",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "remove",
+      "path": "/apiVersion"
+    }
+  ],
+  "valid": false
+}

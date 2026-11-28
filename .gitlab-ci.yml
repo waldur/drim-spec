@@ -1,0 +1,62 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+stages:
+  - test
+  - release
+
+.uv:
+  image: "registry.hpc.ut.ee/mirror/library/python:$PYTHON_VERSION"
+  interruptible: true
+  needs: []
+  variables:
+    PYTHON_VERSION: "3.13"
+    UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
+  cache:
+    key:
+      prefix: "uv-py$PYTHON_VERSION"
+      files: [uv.lock]
+    paths: [.cache/uv]
+  before_script:
+    - pip install uv
+    - uv sync --locked
+
+Lint:
+  extends: .uv
+  stage: test
+  script:
+    - uv run ruff check .
+    - uv run ruff format --check .
+
+# The conformance cases against the reference validator, and the schemas themselves.
+Conformance:
+  extends: .uv
+  stage: test
+  parallel:
+    matrix:
+      - PYTHON_VERSION: ["3.9", "3.13"]
+  script:
+    - uv run pytest --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+
+# A version tag such as v1beta1 publishes the drim-spec package.
+Publish to PyPI:
+  extends: .uv
+  stage: release
+  variables:
+    UV_PUBLISH_USERNAME: $PYPI_USERNAME
+    UV_PUBLISH_PASSWORD: $PYPI_PASSWORD
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+(alpha|beta)?\d*(\.\d+)*$/'
+  before_script:
+    - pip install uv
+  script:
+    - uv build
+    - uv publish

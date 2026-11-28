@@ -1,0 +1,11 @@
+{
+  "description": "Every component has a type (\u00a76).",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "remove",
+      "path": "/spec/components/0/type"
+    }
+  ],
+  "valid": false
+}

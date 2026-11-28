@@ -1,0 +1,210 @@
+# A hybrid infosystem in drim/v1beta1 — one `vm` and one `k8s` component, which on a real target
+# means TWO landing zones. This is the v1alpha1 §13 example rewritten with everything the
+# implementation showed was missing; the annotations mark what is new and why.
+apiVersion: drim/v1beta1
+kind: Infosystem
+metadata:
+  name: billing-system
+  id: "0d9f7c2e-3b1a-4c8d-9e2f-111213141516"
+  owner: "org:acme/project:billing"
+  # NEW: first-class. v1alpha1's protocol pointed at manifest:/metadata/runbook but never defined it.
+  runbook: |
+    1. Supply the secrets listed in spec.secretsRequired (names only are in the package).
+    2. db-primary has no cloud-init: apply the ssh-ca-trust adaptation before first boot,
+       or nobody can log in even though every health check will pass.
+    3. DNS cutover is manual and is the last step.
+  labels: { criticality: tier-1, rpo: "4h", rto: "8h" }
+
+spec:
+  components:
+    - name: db-primary
+      type: vm
+      targetRef: vm                      # NEW: names a landing zone under profiles[].platform
+      requirements: { cpu: 8, memoryGiB: 32, architecture: x86_64 }
+      consistency:                       # NEW: replaces the v1alpha1 crash|quiesced proposal
+        requested: quiesced              # `achieved` and `method` are written by the DR service
+      disks:
+        - name: root
+          role: system
+          sizeGiB: 40
+          guestIdentity: { label: "rootfs", serial: "root" }
+        - name: data
+          role: data
+          sizeGiB: 500
+          performance: { minIops: 3000 }
+          # NEW: device paths do NOT survive restore. Measured: vdb/vdc arrived as vdc/vdd because
+          # the target attaches its own cloud-init disk first, and a /dev/vdb1 fstab entry silently
+          # stopped mounting while UUID= entries were fine.
+          guestIdentity: { uuid: "d28d0cf1-f010-4668-b866-cabbb47e7433", serial: "data" }
+      networks:
+        - name: backend
+          addresses:
+            mode: static-remap
+            fallback: dhcp               # NEW: required whenever mode != dhcp
+      source:                            # NEW: discriminated union on `platform`
+        platform: openstack
+        region: ee-tll-1
+        serverId: "9c1e2a44-0000-0000-0000-000000000000"
+        volumes:
+          - { id: "a1b2c3d4-0000-0000-0000-000000000000", volumeType: ssd, bootable: true }
+          - { id: "e5f6a7b8-0000-0000-0000-000000000000", volumeType: ssd, bootable: false }
+      restore:
+        method: volume-import
+        bootOrder: 10
+        guestAgent: qemu-ga              # optional; its absence must not fail a level-1 check
+        guestAdaptation:                 # NEW
+          - { type: ssh-ca-trust, required: true }
+
+    - name: billing-api
+      type: k8s
+      targetRef: tenant-cluster          # a DIFFERENT landing zone from db-primary
+      requirements:
+        kubernetesVersion: ">=1.28 <1.35"   # NEW: an upper bound is needed in practice
+        namespaces: ["billing"]
+      workloads:
+        - { kind: Deployment, name: billing-api, replicas: 3 }
+      persistentVolumes:
+        - { claim: billing-db-cache, sizeGiB: 20, role: cache, backupMethod: snapshot }
+      resourceCapture:
+        include: ["Deployment", "Service", "ConfigMap", "Ingress", "PVC", "NetworkPolicy"]
+        exclude: ["Secret"]
+        clusterScoped:                   # NEW: without CRDs an operator-backed app never reconciles
+          include: ["CustomResourceDefinition", "ClusterRole", "ClusterRoleBinding"]
+          onConflict: fail
+        # ADDITIVE ONLY. The normative baseline in §6.3 is applied first and already covers
+        # metadata.namespace, ownerReferences, finalizers and the PVC binding annotations —
+        # every one of which caused a silent failure when omitted.
+        stripFields: []
+      source:
+        platform: kubernetes
+        cluster: prod-a
+        namespace: billing
+        storageClass: rbd-ssd
+      restore: { bootOrder: 20 }
+
+    - name: smtp-relay
+      type: external
+      contract: { protocol: smtp, endpointRef: profile }
+      requiredFor: ["recovery"]
+
+  relationships:
+    - from: billing-api
+      to: db-primary
+      type: depends-on
+      startupGate:
+        check: tcp
+        from: dr-service                 # NEW: the two land in different clusters with no path
+        target: "db-primary:5432"
+        timeoutSeconds: 600
+    - { from: billing-api, to: smtp-relay, type: connects-to }
+
+  # NEW: names only, never values. Without this the operator reaches WAITING_INPUT with no list
+  # and has to read a pod's CreateContainerConfigError to find out what is missing.
+  secretsRequired:
+    - name: billing-db-password
+      kind: k8s-secret
+      consumedBy: ["billing-api"]
+      description: "Postgres password. Rotate on restore."
+
+  validation:
+    levels:
+      - name: package
+        checks: [{ type: checksum }, { type: manifest-schema }]
+      - name: infrastructure
+        checks:
+          - { type: vm-running, target: db-primary }
+          - { type: guest-agent, target: db-primary, timeoutSeconds: 300 }
+          - { type: k8s-workload-ready, target: billing-api, condition: "replicas >= 1" }
+      - name: connectivity
+        checks:
+          - { type: tcp, from: billing-api, target: "db-primary:5432" }
+      - name: application
+        checks:
+          - { type: http, target: "billing-api:8080/healthz", expectStatus: 200 }
+          # REQUIRED by §8.2: at least one check that would detect a TORN capture. A restored VM
+          # that boots and mounts its filesystems proves nothing — a measured multi-disk tear passed
+          # every infrastructure check and was invisible until a cross-disk invariant was evaluated.
+          - type: script
+            runOn: db-primary
+            script: "psql -tA -c 'select count(*) from invoices where checksum <> md5(payload)' | grep -qx 0"
+            timeoutSeconds: 120
+    policy: { failFast: false, report: summary }
+
+  launchModes:
+    validation:
+      network: { isolation: strict, addressing: ephemeral }
+      # only possible because §6.3 now strips metadata.namespace
+      namespaceMapping: { billing: billing-validate }
+      scale:  { overrides: [{ component: billing-api, replicas: 1 }] }
+      sizing: { overrides: [{ component: db-primary, cpu: 2, memoryGiB: 8 }] }
+      ttlSeconds: 7200
+    recovery:
+      network: { isolation: none, addressing: from-profile }
+      scale: as-declared
+      dnsCutover: { manual: true }
+
+  profiles:
+    - name: dr-site-frankfurt
+      platform:                          # NEW: a MAP of landing zones, not a fixed vm/k8s pair
+        vm:
+          provider: openstack
+          region: eu-fra-1
+          flavorMapping:
+            - { match: { cpu: 8, memoryGiB: 32 }, flavor: m2.2xlarge }
+            - { matchAtLeast: { cpu: 4, memoryGiB: 8 }, flavor: m2.large }   # NEW: nearest-fit
+          storage:
+            system: { volumeType: standard }
+            data:   { volumeType: ssd-3000iops }
+        tenant-cluster:
+          provider: kubernetes
+          kubeconfigRef: controller-api
+          storageClass: rbd-ssd
+          provisioning:                  # NEW: the zone may not exist yet
+            onMissing: create
+            readyCondition: "Cluster.status.phase == Provisioned"
+      networks:
+        backend: { subnet: "10.42.0.0/24" }
+      externals:
+        smtp-relay: { endpoint: "smtp.dr.example.com:587" }
+      s3:
+        endpoint: "https://s3.eu-fra-1.example.com"
+        bucket: dr-packages
+        deliveryMode: presigned-url      # NEW: keeps credentials out of the target's namespace
+
+  backupPolicy:
+    schedule: "0 */4 * * *"
+    retention: { hourly: 6, daily: 14, weekly: 8 }
+    validateEvery: 7d
+    encryption: { mode: sse-kms, keyRef: "kms://dr-packages" }
+    immutability: { objectLockDays: 14 }
+    chain:                               # NEW: capture policy only — packages stay standalone
+      mode: synthetic-full
+      fullEvery: 7d                      # required: resets drift in the held base
+      maxChainLength: 14
+  gates:                                 # NEW (§9.6): where operations stop for people
+    - id: release
+      operation: recover
+      position: before-transfer
+      kind: approval
+      title: Release for recovery
+      approvalsRequired: 2
+      timeoutSeconds: 3600
+    - id: db-check
+      operation: recover
+      position: before-level
+      level: 2
+      kind: manual
+      title: Database consistency check
+      timeoutSeconds: 3600
+    - id: inspect-clone
+      operation: validate
+      position: before-teardown
+      kind: manual
+      title: Inspect the validation clone
+      timeoutSeconds: 3600
+    - id: switch-back
+      operation: failback
+      position: before-switchover
+      kind: approval
+      title: Approve the switch back to the primary
+      approvalsRequired: 2

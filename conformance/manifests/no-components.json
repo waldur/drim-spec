@@ -1,0 +1,12 @@
+{
+  "description": "An infosystem has at least one component (\u00a76).",
+  "base": "examples/manifests/hybrid-billing-system.yaml",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/spec/components",
+      "value": []
+    }
+  ],
+  "valid": false
+}

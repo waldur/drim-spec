@@ -1,0 +1,130 @@
+{
+  "description": "The example manifest on the kubevirt-ceph-lab target: what a validator predicts for each request.",
+  "manifest": "examples/manifests/hybrid-billing-system.yaml",
+  "target": "examples/capability/kubevirt-ceph-lab.yaml",
+  "expect": {
+    "blocking": 1,
+    "rows": [
+      {
+        "area": "schema",
+        "item": "manifest.schema.json",
+        "support": "faithful"
+      },
+      {
+        "area": "validation",
+        "item": "check census",
+        "support": "faithful"
+      },
+      {
+        "area": "disks",
+        "item": "db-primary.root guestIdentity",
+        "support": "faithful"
+      },
+      {
+        "area": "disks",
+        "item": "db-primary.data guestIdentity",
+        "support": "faithful"
+      },
+      {
+        "area": "disks",
+        "item": "db-primary device paths",
+        "support": "dropped"
+      },
+      {
+        "area": "consistency",
+        "item": "db-primary requested=quiesced",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "db-primary/backend address recovery",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "db-primary/backend guest self-view",
+        "support": "dropped"
+      },
+      {
+        "area": "guestAdaptation",
+        "item": "db-primary ssh-ca-trust",
+        "support": "faithful"
+      },
+      {
+        "area": "kubernetes",
+        "item": "billing-api version",
+        "support": "unsupported"
+      },
+      {
+        "area": "kubernetes",
+        "item": "billing-api cluster-scoped capture",
+        "support": "degraded"
+      },
+      {
+        "area": "storage",
+        "item": "billing-api StorageClass remap (rbd-ssd)",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "security groups: portAllow",
+        "support": "faithful"
+      },
+      {
+        "area": "network",
+        "item": "security groups: portDeny",
+        "support": "degraded"
+      },
+      {
+        "area": "network",
+        "item": "security groups: cidrScoped",
+        "support": "degraded"
+      },
+      {
+        "area": "network",
+        "item": "security groups: icmp",
+        "support": "dropped"
+      },
+      {
+        "area": "network",
+        "item": "security groups: egressRules",
+        "support": "dropped"
+      },
+      {
+        "area": "orchestration",
+        "item": "gate billing-api->db-primary",
+        "support": "dropped"
+      },
+      {
+        "area": "orchestration",
+        "item": "stub for smtp-relay (smtp)",
+        "support": "degraded"
+      },
+      {
+        "area": "transport",
+        "item": "s3",
+        "support": "faithful"
+      },
+      {
+        "area": "transport",
+        "item": "presigned URLs",
+        "support": "faithful"
+      },
+      {
+        "area": "codecs",
+        "item": "gzip",
+        "support": "faithful"
+      },
+      {
+        "area": "orchestration",
+        "item": "validation isolation: strict",
+        "support": "faithful"
+      },
+      {
+        "area": "rto",
+        "item": "560 GiB at 59 MB/s",
+        "support": "faithful"
+      }
+    ]
+  }
+}
