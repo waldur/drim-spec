@@ -8,6 +8,7 @@ workflow:
 stages:
   - test
   - release
+  - publish
 
 .uv:
   image: "registry.hpc.ut.ee/mirror/library/python:$PYTHON_VERSION"
@@ -60,3 +61,42 @@ Publish to PyPI:
   script:
     - uv build
     - uv publish
+
+# The site behind drim.waldur.com: the schemas at their $id URLs and the
+# specification. GitLab builds it; GitHub Pages only serves the gh-pages branch
+# of the public mirror, which this job replaces with one commit per publish.
+# The push mirror carries protected branches only, so it never touches gh-pages.
+Build site:
+  stage: test
+  image: "registry.hpc.ut.ee/mirror/library/alpine:3.22"
+  interruptible: true
+  needs: []
+  script:
+    - ./scripts/build-site.sh _site
+    - test -s _site/schemas/v1beta1/manifest.schema.json
+  artifacts:
+    paths: [_site]
+    expire_in: 1 week
+
+Publish site:
+  stage: publish
+  image: "registry.hpc.ut.ee/mirror/library/alpine:3.22"
+  needs: [Build site]
+  # Two main pipelines publishing at once would race on the force push.
+  resource_group: gh-pages
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  before_script:
+    - apk add --no-cache git openssh-client
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - tr -d '\r' < "$SSH_JENKINS_GITHUB_PRIVATE_KEY" > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -H github.com >> ~/.ssh/known_hosts
+  script:
+    - cd _site
+    - git init -q -b gh-pages
+    - git config user.name "GitLab CI"
+    - git config user.email "noreply@opennodecloud.com"
+    - git add -A
+    - git commit -q -m "Publish $CI_COMMIT_SHORT_SHA"
+    - git push -f git@github.com:waldur/drim-spec.git gh-pages
